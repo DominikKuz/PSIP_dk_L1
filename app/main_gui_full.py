@@ -112,7 +112,7 @@ class PSIPWindow(QMainWindow):
         items = [
             ("PostGIS", self.connect_db), ("Wczytaj SHP", self.add_shp),
             ("Dodaj punkty", self.start_points), ("Pomiar 2 pkt", self.start_measure),
-            ("Przesuwaj", self.pan), ("Zoom do obiektu", self.zoom_selected),
+            ("Przesuwaj", self.pan), ("Pokaż całą mapę", self.zoom_selected),
             ("Eksport PDF", self.export_pdf), ("Motyw", self.toggle_theme),
             ("Wyloguj", self.logout),
         ]
@@ -140,6 +140,9 @@ class PSIPWindow(QMainWindow):
         self.tree_model = QgsLayerTreeModel(root, self)
         self.tree_model.setFlag(QgsLayerTreeModel.ShowLegend, True)
         self.tree_model.setFlag(QgsLayerTreeModel.ShowLegendAsTree, True)
+        self.tree_model.setFlag(
+            QgsLayerTreeModel.AllowNodeChangeVisibility, True
+        )
         self.tree = QgsLayerTreeView()
         self.tree.setModel(self.tree_model)
         left_layout.addWidget(self.tree, 1)
@@ -547,15 +550,51 @@ class PSIPWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "Wyszukiwanie", str(exc))
 
+
+
     def zoom_selected(self):
-        layer = QgsProject.instance().mapLayer(self.search_layer.currentData())
-        if not layer or not layer.selectedFeatureIds():
-            QMessageBox.information(self, "Zoom", "Najpierw wyszukaj lub zaznacz obiekt")
+        from qgis.core import (
+            QgsCoordinateTransform,
+            QgsProject
+        )
+
+        resolution = self.current_resolution()
+        layer = self.h3_layers.get(resolution)
+
+        if layer is None or not layer.isValid():
+            QMessageBox.warning(
+                self,
+                "Mapa",
+                "Nie znaleziono warstwy H3."
+            )
             return
-        fid = next(iter(layer.selectedFeatureIds()))
-        feature = next(layer.getFeatures(QgsFeatureRequest().setFilterFid(fid)), None)
-        if feature:
-            self.zoom_geometry(feature.geometry().boundingBox(), layer.crs())
+
+        # Pobieramy zasieg calej siatki H3
+        extent = layer.extent()
+
+        # Przeliczamy zasieg na uklad mapy
+        canvas_crs = self.canvas.mapSettings().destinationCrs()
+
+        if layer.crs() != canvas_crs:
+            transform = QgsCoordinateTransform(
+                layer.crs(),
+                canvas_crs,
+                QgsProject.instance()
+            )
+            extent = transform.transformBoundingBox(extent)
+
+        # Dodajemy 10% marginesu
+        extent.scale(1.10)
+
+        # Ustawiamy widok na srodku mapy
+        self.canvas.setExtent(extent)
+        self.canvas.refresh()
+
+        self.statusBar().showMessage(
+            "Przywrocono pelny widok mapy"
+        )
+
+
 
     def zoom_to_layer(self, layer):
         self.zoom_geometry(layer.extent(), layer.crs())
