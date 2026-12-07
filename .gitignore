@@ -16,3 +16,6 @@ data/*.gpkg-wal
 .runner
 .env
 .env.*
+
+# GitHub Actions Runner
+.runner
